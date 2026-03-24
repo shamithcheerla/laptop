@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════
--- UNIGUILD SUPABASE SCHEMA (FINALIZED)
+-- UNIGUILD SUPABASE SCHEMA (CONSOLIDATED)
 -- ═══════════════════════════════════════════════════════════════════════
 
 -- 0. EXTENSIONS
@@ -18,12 +18,13 @@ DROP TRIGGER IF EXISTS trg_notify_event_created ON events;
 DROP TRIGGER IF EXISTS trg_registration_refresh_slots ON registrations;
 DROP TRIGGER IF EXISTS trg_sync_event_name_title ON events;
 DROP FUNCTION IF EXISTS public.notify_event_created();
-DROP FUNCTION IF EXISTS public.mark_attendance(UUID, TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.mark_attendance(TEXT, UUID, TEXT);
 DROP FUNCTION IF EXISTS public.get_user_role(UUID);
 DROP FUNCTION IF EXISTS public.on_registration_changed_refresh_slots();
 DROP FUNCTION IF EXISTS public.recalculate_event_slots(UUID);
 DROP FUNCTION IF EXISTS public.sync_event_name_title();
 
+DROP TABLE IF EXISTS audit_logs CASCADE;
 DROP TABLE IF EXISTS scores CASCADE;
 DROP TABLE IF EXISTS submissions CASCADE;
 DROP TABLE IF EXISTS assignments CASCADE;
@@ -76,6 +77,9 @@ CREATE TABLE IF NOT EXISTS events (
     image TEXT,
     banner_url TEXT,
     coordinator_email TEXT,
+    coordinator_id UUID REFERENCES users(uid),
+    coordinator_name TEXT,
+    website TEXT,
     registration_type TEXT DEFAULT 'single',
     max_team_size INT DEFAULT 1,
     host TEXT DEFAULT 'University',
@@ -262,101 +266,100 @@ ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE assignments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 
--- DROP ALL EXISTING POLICIES (idempotent cleanup)
-DROP POLICY IF EXISTS "Anyone can view assignments" ON assignments;
-DROP POLICY IF EXISTS "Coordinators can manage assignments" ON assignments;
-DROP POLICY IF EXISTS "Users can view their own profile" ON users;
-DROP POLICY IF EXISTS "Users can view all other users" ON users;
-DROP POLICY IF EXISTS "Users can update their own profile" ON users;
-DROP POLICY IF EXISTS "Anyone can create their profile" ON users;
-DROP POLICY IF EXISTS "Anyone can view events" ON events;
-DROP POLICY IF EXISTS "Creators can update their events" ON events;
-DROP POLICY IF EXISTS "Authenticated users can create events" ON events;
-DROP POLICY IF EXISTS "Users can create events" ON events;
-DROP POLICY IF EXISTS "Creators can delete their events" ON events;
-DROP POLICY IF EXISTS "Anyone can view jobs" ON jobs;
-DROP POLICY IF EXISTS "Creators can update their jobs" ON jobs;
-DROP POLICY IF EXISTS "Authenticated users can create jobs" ON jobs;
-DROP POLICY IF EXISTS "Creators can delete their jobs" ON jobs;
-DROP POLICY IF EXISTS "Users can view their own notifications" ON notifications;
-DROP POLICY IF EXISTS "Authenticated users can create notifications" ON notifications;
-DROP POLICY IF EXISTS "Users can mark their own notifications as read" ON notifications;
-DROP POLICY IF EXISTS "Users can view their own registrations" ON registrations;
-DROP POLICY IF EXISTS "Coordinators can view all registrations" ON registrations;
-DROP POLICY IF EXISTS "Users can create their own registration" ON registrations;
-DROP POLICY IF EXISTS "Coordinators can update registrations" ON registrations;
-DROP POLICY IF EXISTS "Users can view their own applications" ON applications;
-DROP POLICY IF EXISTS "Recruiters can view applications" ON applications;
-DROP POLICY IF EXISTS "Users can create their own application" ON applications;
-DROP POLICY IF EXISTS "Users can view tasks" ON tasks;
-DROP POLICY IF EXISTS "Users can create tasks" ON tasks;
-DROP POLICY IF EXISTS "Users can update tasks" ON tasks;
-DROP POLICY IF EXISTS "Users can view submissions" ON submissions;
-DROP POLICY IF EXISTS "Users can create submissions" ON submissions;
-DROP POLICY IF EXISTS "Evaluators can view/update scores" ON scores;
-DROP POLICY IF EXISTS "Users can view messages" ON messages;
-DROP POLICY IF EXISTS "Users can send messages" ON messages;
-DROP POLICY IF EXISTS "Super admins can view audit logs" ON audit_logs;
-DROP POLICY IF EXISTS "System can insert audit logs" ON audit_logs;
-
 -- ASSIGNMENTS POLICIES
+DROP POLICY IF EXISTS "Anyone can view assignments" ON assignments;
 CREATE POLICY "Anyone can view assignments" ON assignments FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Coordinators can manage assignments" ON assignments;
 CREATE POLICY "Coordinators can manage assignments" ON assignments FOR ALL USING (true);
 
 -- USERS POLICIES
+DROP POLICY IF EXISTS "Users can view their own profile" ON users;
 CREATE POLICY "Users can view their own profile" ON users FOR SELECT USING (auth.uid() = uid);
+DROP POLICY IF EXISTS "Staff can view all profiles" ON users;
 CREATE POLICY "Staff can view all profiles" ON users FOR SELECT USING (get_user_role(auth.uid()) IN ('admin', 'super_admin', 'head_coordinator', 'coordinator'));
+DROP POLICY IF EXISTS "Admins can update all profiles" ON users;
 CREATE POLICY "Admins can update all profiles" ON users FOR UPDATE USING (get_user_role(auth.uid()) IN ('admin', 'super_admin'));
+DROP POLICY IF EXISTS "Users can update their own profile" ON users;
 CREATE POLICY "Users can update their own profile" ON users FOR UPDATE USING (auth.uid() = uid);
+DROP POLICY IF EXISTS "Anyone can create their profile" ON users;
 CREATE POLICY "Anyone can create their profile" ON users FOR INSERT WITH CHECK (true);
 
 -- EVENTS POLICIES
+DROP POLICY IF EXISTS "Anyone can view events" ON events;
 CREATE POLICY "Anyone can view events" ON events FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Creators can update their events" ON events;
 CREATE POLICY "Creators can update their events" ON events FOR UPDATE USING (auth.uid() = created_by);
+DROP POLICY IF EXISTS "Authenticated users can create events" ON events;
 CREATE POLICY "Authenticated users can create events" ON events FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "Creators can delete their events" ON events;
 CREATE POLICY "Creators can delete their events" ON events FOR DELETE USING (auth.uid() = created_by);
 
 -- JOBS POLICIES
+DROP POLICY IF EXISTS "Anyone can view jobs" ON jobs;
 CREATE POLICY "Anyone can view jobs" ON jobs FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Creators can update their jobs" ON jobs;
 CREATE POLICY "Creators can update their jobs" ON jobs FOR UPDATE USING (auth.uid() = created_by);
+DROP POLICY IF EXISTS "Authenticated users can create jobs" ON jobs;
 CREATE POLICY "Authenticated users can create jobs" ON jobs FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "Creators can delete their jobs" ON jobs;
 CREATE POLICY "Creators can delete their jobs" ON jobs FOR DELETE USING (auth.uid() = created_by);
 
 -- NOTIFICATIONS POLICIES
+DROP POLICY IF EXISTS "Users can view their own notifications" ON notifications;
 CREATE POLICY "Users can view their own notifications" ON notifications FOR SELECT USING (user_id = 'all' OR user_id = auth.uid()::text);
+DROP POLICY IF EXISTS "Authenticated users can create notifications" ON notifications;
 CREATE POLICY "Authenticated users can create notifications" ON notifications FOR INSERT WITH CHECK (true);
+DROP POLICY IF EXISTS "Users can mark their own notifications as read" ON notifications;
 CREATE POLICY "Users can mark their own notifications as read" ON notifications FOR UPDATE USING (user_id = auth.uid()::text);
 
 -- REGISTRATIONS POLICIES
+DROP POLICY IF EXISTS "Users can view their own registrations" ON registrations;
 CREATE POLICY "Users can view their own registrations" ON registrations FOR SELECT USING (auth.uid() = student_id);
+DROP POLICY IF EXISTS "Coordinators can view all registrations" ON registrations;
 CREATE POLICY "Coordinators can view all registrations" ON registrations FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Users can create their own registration" ON registrations;
 CREATE POLICY "Users can create their own registration" ON registrations FOR INSERT WITH CHECK (auth.uid() = student_id);
+DROP POLICY IF EXISTS "Coordinators can update registrations" ON registrations;
 CREATE POLICY "Coordinators can update registrations" ON registrations FOR UPDATE USING (true);
 
 -- APPLICATIONS POLICIES
+DROP POLICY IF EXISTS "Users can view their own applications" ON applications;
 CREATE POLICY "Users can view their own applications" ON applications FOR SELECT USING (auth.uid() = student_id);
+DROP POLICY IF EXISTS "Recruiters can view applications" ON applications;
 CREATE POLICY "Recruiters can view applications" ON applications FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Users can create their own application" ON applications;
 CREATE POLICY "Users can create their own application" ON applications FOR INSERT WITH CHECK (auth.uid() = student_id);
 
 -- TASKS POLICIES
+DROP POLICY IF EXISTS "Users can view tasks" ON tasks;
 CREATE POLICY "Users can view tasks" ON tasks FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Users can create tasks" ON tasks;
 CREATE POLICY "Users can create tasks" ON tasks FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
+DROP POLICY IF EXISTS "Users can update tasks" ON tasks;
 CREATE POLICY "Users can update tasks" ON tasks FOR UPDATE USING (true);
 
 -- SUBMISSIONS POLICIES
+DROP POLICY IF EXISTS "Users can view submissions" ON submissions;
 CREATE POLICY "Users can view submissions" ON submissions FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Users can create submissions" ON submissions;
 CREATE POLICY "Users can create submissions" ON submissions FOR INSERT WITH CHECK (auth.uid() = student_id);
 
 -- SCORES POLICIES
+DROP POLICY IF EXISTS "Evaluators can view/update scores" ON scores;
 CREATE POLICY "Evaluators can view/update scores" ON scores FOR ALL USING (true);
+DROP POLICY IF EXISTS "Students can view their own scores" ON scores;
 CREATE POLICY "Students can view their own scores" ON scores FOR SELECT USING (EXISTS (SELECT 1 FROM submissions WHERE submissions.id = submission_id AND submissions.student_id = auth.uid()));
 
 -- MESSAGES POLICIES
+DROP POLICY IF EXISTS "Users can view messages" ON messages;
 CREATE POLICY "Users can view messages" ON messages FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Users can send messages" ON messages;
 CREATE POLICY "Users can send messages" ON messages FOR INSERT WITH CHECK (auth.uid() = sender_id);
 
 -- AUDIT_LOGS POLICIES
+DROP POLICY IF EXISTS "Super admins can view audit logs" ON audit_logs;
 CREATE POLICY "Super admins can view audit logs" ON audit_logs FOR SELECT USING (true);
+DROP POLICY IF EXISTS "System can insert audit logs" ON audit_logs;
 CREATE POLICY "System can insert audit logs" ON audit_logs FOR INSERT WITH CHECK (true);
 
 -- ═══════════════════════════════════════════════════════════════════════
@@ -425,69 +428,69 @@ RETURNS TEXT AS $$
 $$ LANGUAGE SQL SECURITY DEFINER;
 
 -- Function: Mark attendance (supports UUID id or 7-digit unique_id lookup)
+-- Robust version from fix_attendance.sql
 CREATE OR REPLACE FUNCTION public.mark_attendance(
   p_registration_id TEXT,
-  p_scanner_id TEXT,
+  p_scanner_id UUID,
   p_scanner_name TEXT
 )
-RETURNS JSONB AS $$
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
 DECLARE
-  allowed BOOLEAN;
-  reg_record registrations%ROWTYPE;
-  v_uuid UUID;
+  v_reg RECORD;
+  v_event_name TEXT;
+  v_allowed BOOLEAN;
 BEGIN
-  SELECT get_user_role(auth.uid()) IN ('coordinator', 'head_coordinator', 'volunteer', 'super_admin') INTO allowed;
-  
-  IF COALESCE(allowed, FALSE) = FALSE THEN
+  -- Authorization check
+  SELECT get_user_role(auth.uid()) IN ('coordinator', 'head_coordinator', 'volunteer', 'super_admin') INTO v_allowed;
+  IF COALESCE(v_allowed, FALSE) = FALSE THEN
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'unauthorized');
   END IF;
 
-  -- Try UUID lookup first, then unique_id lookup
-  BEGIN
-    v_uuid := p_registration_id::UUID;
-    SELECT * INTO reg_record FROM registrations WHERE id = v_uuid;
-  EXCEPTION WHEN invalid_text_representation THEN
-    SELECT * INTO reg_record FROM registrations WHERE unique_id = p_registration_id;
-  END;
-
-  -- Fallback: also try unique_id if UUID lookup found nothing
-  IF reg_record IS NULL THEN
-    SELECT * INTO reg_record FROM registrations WHERE unique_id = p_registration_id;
+  -- 1. Find the registration by either UUID or unique_id (7 digits)
+  IF p_registration_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    SELECT * INTO v_reg FROM registrations WHERE id = p_registration_id::UUID LIMIT 1;
+  ELSE
+    SELECT * INTO v_reg FROM registrations WHERE unique_id = p_registration_id LIMIT 1;
   END IF;
 
-  IF reg_record IS NULL THEN
-    RETURN jsonb_build_object('ok', FALSE, 'reason', 'not_found');
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'not_found');
   END IF;
 
-  IF reg_record.attended THEN
-    RETURN jsonb_build_object(
-      'ok', FALSE,
-      'reason', 'already_marked',
-      'student_name', reg_record.student_name,
-      'event_name', reg_record.event_name,
-      'attended_at', reg_record.attended_at
-    );
+  -- 2. Check if already marked
+  IF v_reg.attended THEN
+    SELECT name INTO v_event_name FROM events WHERE id = v_reg.event_id;
+    RETURN jsonb_build_object('ok', false, 'reason', 'already_marked', 'event_name', COALESCE(v_event_name, 'this event'));
   END IF;
 
-  UPDATE registrations SET 
-    attended = TRUE, 
-    status = 'attended', 
+  -- 3. Mark as attended
+  UPDATE registrations 
+  SET 
+    attended = true, 
+    status = 'attended',
     attended_at = NOW(),
-    scanned_by = p_scanner_id, 
-    scanned_by_name = p_scanner_name, 
+    scanned_by = p_scanner_id::TEXT, 
+    scanned_by_name = p_scanner_name,
     updated_at = NOW()
-  WHERE id = reg_record.id;
+  WHERE id = v_reg.id;
+
+  -- 4. Update event slots (handled by trigger, but extra safety or direct update if needed)
+  -- The trigger trg_registration_refresh_slots handles the 'filled' count in JSONB slots.
+
+  -- Get event name for success message
+  SELECT name INTO v_event_name FROM events WHERE id = v_reg.event_id;
 
   RETURN jsonb_build_object(
-    'ok', TRUE, 
-    'reason', 'marked', 
-    'registration_id', reg_record.id,
-    'student_name', reg_record.student_name, 
-    'event_name', reg_record.event_name, 
+    'ok', true, 
+    'student_name', COALESCE(v_reg.student_name, 'Student'), 
+    'event_name', COALESCE(v_event_name, 'Event'),
     'attended_at', NOW()
   );
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
 -- Function: Auto-generate 7-digit numeric unique_id on registration
 CREATE OR REPLACE FUNCTION public.generate_unique_reg_id()
@@ -520,5 +523,41 @@ DROP TRIGGER IF EXISTS trg_notify_event_created ON events;
 CREATE TRIGGER trg_notify_event_created AFTER INSERT ON events
 FOR EACH ROW EXECUTE FUNCTION public.notify_event_created();
 
--- Enable realtime (run in Supabase Dashboard > Database > Replication if needed)
--- ALTER PUBLICATION supabase_realtime ADD TABLE users, events, jobs, notifications, registrations, applications, tasks, submissions, scores, messages;
+-- ═══════════════════════════════════════════════════════════════════════
+-- STORAGE SETUP
+-- ═══════════════════════════════════════════════════════════════════════
+
+-- 1. Create Buckets
+INSERT INTO storage.buckets (id, name, public) 
+VALUES ('resumes', 'resumes', true), ('banners', 'banners', true), ('avatars', 'avatars', true)
+ON CONFLICT (id) DO NOTHING;
+
+-- 2. Storage Policies
+DROP POLICY IF EXISTS "Public Access" ON storage.objects;
+CREATE POLICY "Public Access" ON storage.objects FOR SELECT USING (bucket_id = 'resumes');
+DROP POLICY IF EXISTS "Authenticated Upload" ON storage.objects;
+CREATE POLICY "Authenticated Upload" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'resumes' AND auth.role() = 'authenticated');
+DROP POLICY IF EXISTS "Owner Update" ON storage.objects;
+CREATE POLICY "Owner Update" ON storage.objects FOR UPDATE USING (bucket_id = 'resumes' AND auth.uid()::text = (storage.foldername(name))[1]);
+DROP POLICY IF EXISTS "Owner Delete" ON storage.objects;
+CREATE POLICY "Owner Delete" ON storage.objects FOR DELETE USING (bucket_id = 'resumes' AND auth.uid()::text = (storage.foldername(name))[1]);
+
+DROP POLICY IF EXISTS "Public View Banners" ON storage.objects;
+CREATE POLICY "Public View Banners" ON storage.objects FOR SELECT USING (bucket_id = 'banners');
+DROP POLICY IF EXISTS "Staff Upload Banners" ON storage.objects;
+CREATE POLICY "Staff Upload Banners" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'banners' AND auth.role() = 'authenticated');
+DROP POLICY IF EXISTS "Staff Manage Banners" ON storage.objects;
+CREATE POLICY "Staff Manage Banners" ON storage.objects FOR ALL USING (bucket_id = 'banners' AND auth.role() = 'authenticated');
+
+DROP POLICY IF EXISTS "Public View Avatars" ON storage.objects;
+CREATE POLICY "Public View Avatars" ON storage.objects FOR SELECT USING (bucket_id = 'avatars');
+DROP POLICY IF EXISTS "Owner Manage Avatars" ON storage.objects;
+CREATE POLICY "Owner Manage Avatars" ON storage.objects FOR ALL USING (bucket_id = 'avatars' AND auth.uid()::text = (storage.foldername(name))[1]);
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- REALTIME REPLICATION
+-- ═══════════════════════════════════════════════════════════════════════
+
+-- Enable realtime for core tables
+-- Note: You may need to run this manually if the publication already exists with different tables
+-- ALTER PUBLICATION supabase_realtime ADD TABLE notifications, registrations, events, jobs, tasks, users;
